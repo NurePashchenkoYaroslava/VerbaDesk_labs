@@ -130,17 +130,23 @@ def update_issue(
             )
 
     if updates:
-        fields = {
-            "title": "title",
-            "description": "description",
-            "priority": "priority",
-            "assignee_id": "assignee_id",
-        }
-        assignments = ", ".join(f"{fields[key]} = ?" for key in updates)
-        values = (*updates.values(), issue["id"])
+        new_title = updates.get("title", issue["title"])
+        new_description = updates.get("description", issue["description"])
+        new_priority = updates.get("priority", issue["priority"])
+        new_assignee_id = updates.get("assignee_id", issue["assignee_id"])
         conn.execute(
-            f"UPDATE issues SET {assignments} WHERE id = ?",
-            values,
+            """
+            UPDATE issues
+            SET title = ?, description = ?, priority = ?, assignee_id = ?
+            WHERE id = ?
+            """,
+            (
+                new_title,
+                new_description,
+                new_priority,
+                new_assignee_id,
+                issue["id"],
+            ),
         )
         conn.commit()
         return get_issue(conn, issue["id"])
