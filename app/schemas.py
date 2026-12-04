@@ -75,3 +75,25 @@ class IssueStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]
+
+
+class CommentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        stripped = value.strip()
+        if not 1 <= len(stripped) <= 1000:
+            raise ValueError("Comment text must be between 1 and 1000 characters after strip()")
+        return stripped
+
+
+class CommentResponse(BaseModel):
+    id: int
+    text: str
+    request_id: int
+    author_id: int
+    created_at: str

@@ -41,6 +41,51 @@ def create_issue(
     ).fetchone()
 
 
+def create_comment(
+    conn: sqlite3.Connection,
+    request_id: int,
+    text: str,
+    author_id: int,
+) -> sqlite3.Row:
+    if get_issue(conn, request_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Translation request with id {request_id} not found",
+        )
+
+    created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    cursor = conn.execute(
+        """
+        INSERT INTO comments (text, author_id, request_id, created_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        (text, author_id, request_id, created_at),
+    )
+    conn.commit()
+    return conn.execute(
+        "SELECT * FROM comments WHERE id = ?", (cursor.lastrowid,)
+    ).fetchone()
+
+
+def list_comments(
+    conn: sqlite3.Connection,
+    request_id: int,
+) -> list[sqlite3.Row]:
+    if get_issue(conn, request_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Translation request with id {request_id} not found",
+        )
+    return conn.execute(
+        """
+        SELECT * FROM comments
+        WHERE request_id = ?
+        ORDER BY created_at ASC, id ASC
+        """,
+        (request_id,),
+    ).fetchall()
+
+
 def list_issues(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM issues ORDER BY created_at ASC, id ASC"

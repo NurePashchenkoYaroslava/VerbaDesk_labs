@@ -6,14 +6,23 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from app.database import connect, init_db
-from app.schemas import IssueCreate, IssueResponse, IssueStatusUpdate, IssueUpdate
+from app.schemas import (
+    CommentCreate,
+    CommentResponse,
+    IssueCreate,
+    IssueResponse,
+    IssueStatusUpdate,
+    IssueUpdate,
+)
 from app.services import (
     authenticate_user,
+    create_comment,
     create_issue,
     ensure_manager_can_change,
     get_issue,
     get_issue_for_status_update,
     get_issue_for_update,
+    list_comments,
     list_issues,
     update_issue,
     update_issue_status,
@@ -73,6 +82,28 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
     @app.get("/issues", response_model=list[IssueResponse])
     def get_issues(_user_id: int = Depends(require_user_id)):
         return [dict(row) for row in list_issues(conn)]
+
+    @app.post(
+        "/issues/{issue_id}/comments",
+        response_model=CommentResponse,
+        status_code=201,
+    )
+    def post_comment(
+        issue_id: int,
+        comment: CommentCreate,
+        user_id: int = Depends(require_user_id),
+    ):
+        return dict(create_comment(conn, issue_id, comment.text, user_id))
+
+    @app.get(
+        "/issues/{issue_id}/comments",
+        response_model=list[CommentResponse],
+    )
+    def get_comments(
+        issue_id: int,
+        _user_id: int = Depends(require_user_id),
+    ):
+        return [dict(row) for row in list_comments(conn, issue_id)]
 
     @app.get("/issues/{issue_id}", response_model=IssueResponse)
     def get_issue_by_id(
