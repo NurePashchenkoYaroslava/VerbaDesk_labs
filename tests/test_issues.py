@@ -4,6 +4,16 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 
+def _create_issue(client, title="Translate contract", description="Translate it."):
+    response = client.post(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        json={"title": title, "description": description},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
 def test_t01_create_issue(client):
     response = client.post(
         "/issues",
@@ -154,3 +164,300 @@ def test_t13_data_persists_after_restart(tmp_path):
     assert created.status_code == 201
     assert retrieved.status_code == 200
     assert retrieved.json() == created.json()
+
+
+def test_t07_patch_issue_ignores_system_fields_and_empty_body(client):
+    issue = _create_issue(client)
+    db = client.app.state.db
+    changes_before = db.total_changes
+
+    empty_patch = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "1"},
+        json={},
+    )
+
+    assert empty_patch.status_code == 200
+    assert empty_patch.json() == issue
+    assert db.total_changes == changes_before
+
+    updated = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "1"},
+        json={
+            "id": 999,
+            "created_at": "not-a-timestamp",
+            "title": "Updated contract",
+        },
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["id"] == issue["id"]
+    assert updated.json()["created_at"] == issue["created_at"]
+    assert updated.json()["title"] == "Updated contract"
+
+    for payload in ({"status": "CLOSED"}, {"unknown": "value"}):
+        response = client.patch(
+            f"/issues/{issue['id']}",
+            headers={"X-User-Id": "1"},
+            json=payload,
+        )
+        assert response.status_code == 422
+
+    missing = client.patch(
+        "/issues/999",
+        headers={"X-User-Id": "1"},
+        json={"status": "CLOSED"},
+    )
+    assert missing.status_code == 404
+
+
+def test_t08_patch_issue_is_atomic_and_rejects_null_text(client):
+    issue = _create_issue(client)
+    db = client.app.state.db
+    before = dict(db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone())
+    changes_before = db.total_changes
+
+    response = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "1"},
+        json={"title": "Changed title", "description": ""},
+    )
+
+    assert response.status_code == 422
+    assert dict(db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone()) == before
+    assert db.total_changes == changes_before
+
+    for payload in ({"title": None}, {"description": None}):
+        response = client.patch(
+            f"/issues/{issue['id']}",
+            headers={"X-User-Id": "1"},
+            json=payload,
+        )
+        assert response.status_code == 422
+
+
+def test_t09_patch_manager_fields_require_manager_and_translator_assignee(client):
+    issue = _create_issue(client)
+    db = client.app.state.db
+    before = dict(db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone())
+
+    for payload in (
+        {"priority": "High"},
+        {"priority": "invalid"},
+        {"assignee_id": 2},
+    ):
+        response = client.patch(
+            f"/issues/{issue['id']}",
+            headers={"X-User-Id": "1"},
+            json=payload,
+        )
+        assert response.status_code == 403
+        assert dict(db.execute(
+            "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+        ).fetchone()) == before
+
+    for assignee_id in (3, 99):
+        response = client.patch(
+            f"/issues/{issue['id']}",
+            headers={"X-User-Id": "3"},
+            json={"assignee_id": assignee_id},
+        )
+        assert response.status_code == 422
+
+    invalid_assignment = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"title": "Must remain unchanged", "assignee_id": 3},
+    )
+    assert invalid_assignment.status_code == 422
+    assert dict(db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone()) == before
+
+    updated = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"priority": "High", "assignee_id": 2},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["priority"] == "High"
+    assert updated.json()["assignee_id"] == 2
+
+    cleared = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"priority": None, "assignee_id": None},
+    )
+
+    assert cleared.status_code == 200
+    assert cleared.json()["priority"] is None
+    assert cleared.json()["assignee_id"] is None
+
+
+def test_t10_patch_closed_issue_returns_conflict(client):
+    issue = _create_issue(client)
+    assignment = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assignment.status_code == 200
+    closed = client.patch(
+        f"/issues/{issue['id']}/status",
+        headers={"X-User-Id": "2"},
+        json={"status": "CLOSED"},
+    )
+    assert closed.status_code == 200
+
+    before = dict(client.app.state.db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone())
+    changes_before = client.app.state.db.total_changes
+    response = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"title": "Cannot update"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Cannot update a request in CLOSED status"
+    assert dict(client.app.state.db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone()) == before
+    assert client.app.state.db.total_changes == changes_before
+
+
+def test_t14_status_transitions_and_idempotency(client):
+    issue = _create_issue(client)
+    assigned = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assigned.status_code == 200
+
+    for status in ("IN_PROGRESS", "RESOLVED", "IN_PROGRESS", "RESOLVED", "CLOSED"):
+        response = client.patch(
+            f"/issues/{issue['id']}/status",
+            headers={"X-User-Id": "2"},
+            json={"status": status},
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == status
+
+    db = client.app.state.db
+    changes_before = db.total_changes
+    repeated = client.patch(
+        f"/issues/{issue['id']}/status",
+        headers={"X-User-Id": "2"},
+        json={"status": "CLOSED"},
+    )
+
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == "CLOSED"
+    assert db.total_changes == changes_before
+
+
+def test_status_update_requires_current_assignee(client):
+    unassigned = _create_issue(client)
+    no_assignee = client.patch(
+        f"/issues/{unassigned['id']}/status",
+        headers={"X-User-Id": "1"},
+        json={"status": "IN_PROGRESS"},
+    )
+    assert no_assignee.status_code == 409
+
+    assigned = client.patch(
+        f"/issues/{unassigned['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assigned.status_code == 200
+    wrong_user = client.patch(
+        f"/issues/{unassigned['id']}/status",
+        headers={"X-User-Id": "1"},
+        json={"status": "IN_PROGRESS"},
+    )
+    assert wrong_user.status_code == 409
+
+    missing = client.patch(
+        "/issues/999/status",
+        headers={"X-User-Id": "1"},
+        json={"status": "UNKNOWN"},
+    )
+    assert missing.status_code == 404
+
+
+def test_status_update_rejects_invalid_body(client):
+    issue = _create_issue(client)
+    assigned = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assigned.status_code == 200
+
+    for payload in (
+        {"status": None},
+        {"status": "UNKNOWN"},
+        {"status": "IN_PROGRESS", "extra": True},
+    ):
+        response = client.patch(
+            f"/issues/{issue['id']}/status",
+            headers={"X-User-Id": "2"},
+            json=payload,
+        )
+        assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("current_status", "new_status"),
+    [
+        ("OPEN", "RESOLVED"),
+        ("IN_PROGRESS", "OPEN"),
+        ("IN_PROGRESS", "CLOSED"),
+        ("RESOLVED", "OPEN"),
+        ("CLOSED", "OPEN"),
+    ],
+)
+def test_status_update_rejects_forbidden_transitions(
+    client, current_status, new_status
+):
+    issue = _create_issue(client)
+    assigned = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assigned.status_code == 200
+
+    db = client.app.state.db
+    db.execute(
+        "UPDATE issues SET status = ? WHERE id = ?",
+        (current_status, issue["id"]),
+    )
+    db.commit()
+    before = dict(db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone())
+    changes_before = db.total_changes
+
+    response = client.patch(
+        f"/issues/{issue['id']}/status",
+        headers={"X-User-Id": "2"},
+        json={"status": new_status},
+    )
+
+    assert response.status_code == 409
+    assert dict(db.execute(
+        "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+    ).fetchone()) == before
+    assert db.total_changes == changes_before

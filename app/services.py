@@ -51,3 +51,126 @@ def get_issue(conn: sqlite3.Connection, issue_id: int) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT * FROM issues WHERE id = ?", (issue_id,)
     ).fetchone()
+
+
+def get_issue_for_update(
+    conn: sqlite3.Connection, issue_id: int
+) -> sqlite3.Row:
+    issue = get_issue(conn, issue_id)
+    if issue is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Translation request with id {issue_id} not found",
+        )
+    if issue["status"] == "CLOSED":
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot update a request in CLOSED status",
+        )
+    return issue
+
+
+def get_issue_for_status_update(
+    conn: sqlite3.Connection, issue_id: int, user_id: int
+) -> sqlite3.Row:
+    issue = get_issue(conn, issue_id)
+    if issue is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Translation request with id {issue_id} not found",
+        )
+    if issue["assignee_id"] is None or issue["assignee_id"] != user_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Only the current assignee can change status",
+        )
+    return issue
+
+
+def ensure_manager_can_change(
+    conn: sqlite3.Connection, user_id: int
+) -> None:
+    user = conn.execute(
+        "SELECT role FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if user is None or user["role"] != "Manager":
+        raise HTTPException(
+            status_code=403,
+            detail="Only Manager can change priority or assignee",
+        )
+
+
+def update_issue(
+    conn: sqlite3.Connection,
+    issue: sqlite3.Row,
+    user_id: int,
+    updates: dict[str, object],
+) -> sqlite3.Row:
+    manager_fields = {"priority", "assignee_id"}
+    if manager_fields.intersection(updates):
+        ensure_manager_can_change(conn, user_id)
+
+    if "assignee_id" in updates and updates["assignee_id"] is not None:
+        assignee = conn.execute(
+            "SELECT role FROM users WHERE id = ?", (updates["assignee_id"],)
+        ).fetchone()
+        if assignee is None or assignee["role"] != "Translator":
+            raise HTTPException(
+                status_code=422,
+                detail=[
+                    {
+                        "loc": ["body", "assignee_id"],
+                        "msg": (
+                            "Translator with id "
+                            f"{updates['assignee_id']} does not exist"
+                        ),
+                        "type": "value_error",
+                    }
+                ],
+            )
+
+    if updates:
+        fields = {
+            "title": "title",
+            "description": "description",
+            "priority": "priority",
+            "assignee_id": "assignee_id",
+        }
+        assignments = ", ".join(f"{fields[key]} = ?" for key in updates)
+        values = (*updates.values(), issue["id"])
+        conn.execute(
+            f"UPDATE issues SET {assignments} WHERE id = ?",
+            values,
+        )
+        conn.commit()
+        return get_issue(conn, issue["id"])
+    return issue
+
+
+def update_issue_status(
+    conn: sqlite3.Connection,
+    issue: sqlite3.Row,
+    status: str,
+) -> sqlite3.Row:
+    current_status = issue["status"]
+    if current_status == status:
+        return issue
+
+    allowed_transitions = {
+        "OPEN": {"IN_PROGRESS", "CLOSED"},
+        "IN_PROGRESS": {"RESOLVED"},
+        "RESOLVED": {"IN_PROGRESS", "CLOSED"},
+        "CLOSED": set(),
+    }
+    if status not in allowed_transitions[current_status]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Invalid status transition from {current_status} to {status}",
+        )
+
+    conn.execute(
+        "UPDATE issues SET status = ? WHERE id = ?",
+        (status, issue["id"]),
+    )
+    conn.commit()
+    return get_issue(conn, issue["id"])

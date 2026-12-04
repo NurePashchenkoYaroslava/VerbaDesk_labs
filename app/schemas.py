@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 class IssueCreate(BaseModel):
@@ -34,3 +34,44 @@ class IssueResponse(BaseModel):
     assignee_id: int | None
     author_id: int
     created_at: str
+
+
+class IssueUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = None
+    description: str | None = None
+    priority: Literal["Low", "Normal", "High", "Critical"] | None = None
+    assignee_id: int | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_system_fields(cls, value):
+        if isinstance(value, dict):
+            value = value.copy()
+            value.pop("id", None)
+            value.pop("created_at", None)
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Title must not be null")
+        stripped_length = len(value.strip())
+        if stripped_length < 3 or stripped_length > 120:
+            raise ValueError("Title must be between 3 and 120 characters after strip()")
+        return value.strip()
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str:
+        if value is None or not value.strip():
+            raise ValueError("Description must not be empty")
+        return value.strip()
+
+
+class IssueStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]

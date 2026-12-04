@@ -1,10 +1,32 @@
 from datetime import datetime, timezone
+from typing import Any, TypeVar
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Body, Depends, FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.database import connect, init_db
-from app.schemas import IssueCreate, IssueResponse
-from app.services import authenticate_user, create_issue, get_issue, list_issues
+from app.schemas import IssueCreate, IssueResponse, IssueStatusUpdate, IssueUpdate
+from app.services import (
+    authenticate_user,
+    create_issue,
+    ensure_manager_can_change,
+    get_issue,
+    get_issue_for_status_update,
+    get_issue_for_update,
+    list_issues,
+    update_issue,
+    update_issue_status,
+)
+
+BodyModel = TypeVar("BodyModel", bound=BaseModel)
+
+
+def validate_body(payload: object, model: type[BodyModel]) -> BodyModel:
+    try:
+        return model.model_validate(payload)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
 
 
 def create_app(db_path: str = "data/app.db") -> FastAPI:
@@ -20,6 +42,12 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
         x_user_id: str | None = Header(default=None, alias="X-User-Id"),
     ) -> int:
         return authenticate_user(x_user_id)
+
+    def require_manager_for_patch(user_id: int, payload: object) -> None:
+        if isinstance(payload, dict) and {"priority", "assignee_id"}.intersection(
+            payload
+        ):
+            ensure_manager_can_change(conn, user_id)
 
     # 3. Маршрут для перевірки стану системи (п. 1.1 з api-contract.md)
     @app.get("/health")
@@ -58,5 +86,33 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
                 detail=f"Translation request with id {issue_id} not found",
             )
         return dict(issue)
+
+    @app.patch("/issues/{issue_id}", response_model=IssueResponse)
+    async def patch_issue(
+        issue_id: int,
+        payload: Any = Body(...),
+        user_id: int = Depends(require_user_id),
+    ):
+        issue = get_issue_for_update(conn, issue_id)
+        require_manager_for_patch(user_id, payload)
+        patch = validate_body(payload, IssueUpdate)
+        updated = update_issue(
+            conn,
+            issue,
+            user_id,
+            patch.model_dump(exclude_unset=True),
+        )
+        return dict(updated)
+
+    @app.patch("/issues/{issue_id}/status", response_model=IssueResponse)
+    async def patch_issue_status(
+        issue_id: int,
+        payload: Any = Body(...),
+        user_id: int = Depends(require_user_id),
+    ):
+        issue = get_issue_for_status_update(conn, issue_id, user_id)
+        patch = validate_body(payload, IssueStatusUpdate)
+        updated = update_issue_status(conn, issue, patch.status)
+        return dict(updated)
 
     return app
