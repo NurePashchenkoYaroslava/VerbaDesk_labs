@@ -86,10 +86,26 @@ def list_comments(
     ).fetchall()
 
 
-def list_issues(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
+def list_issues(
+    conn: sqlite3.Connection,
+    status: str | None = None,
+    priority: str | None = None,
+) -> list[sqlite3.Row]:
+    rows = conn.execute(
         "SELECT * FROM issues ORDER BY created_at ASC, id ASC"
     ).fetchall()
+    filtered = []
+    for row in rows:
+        issue = dict(row)
+        if not matches_status(issue, status):
+            continue
+        if priority == "null":
+            if issue["priority"] is not None:
+                continue
+        elif not matches_priority(issue, priority):
+            continue
+        filtered.append(row)
+    return filtered
 
 
 def get_issue(conn: sqlite3.Connection, issue_id: int) -> sqlite3.Row | None:

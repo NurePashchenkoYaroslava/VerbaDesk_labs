@@ -14,6 +14,17 @@ def _create_issue(client, title="Translate contract", description="Translate it.
     return response.json()
 
 
+def _create_issue_with_filters(client, title, status, priority):
+    issue = _create_issue(client, title=title)
+    db = client.app.state.db
+    db.execute(
+        "UPDATE issues SET status = ?, priority = ? WHERE id = ?",
+        (status, priority, issue["id"]),
+    )
+    db.commit()
+    return issue
+
+
 def test_t01_create_issue(client):
     response = client.post(
         "/issues",
@@ -113,6 +124,70 @@ def test_t03_list_and_get_issue(client):
     missing = client.get("/issues/999", headers={"X-User-Id": "1"})
     assert missing.status_code == 404
     assert missing.json()["detail"] == "Translation request with id 999 not found"
+
+
+def test_t04_list_issues_filters_by_status_and_priority(client):
+    open_high = _create_issue_with_filters(
+        client, "Open high", "OPEN", "High"
+    )
+    in_progress_unset = _create_issue_with_filters(
+        client, "In progress unset", "IN_PROGRESS", None
+    )
+    _create_issue_with_filters(client, "Closed low", "CLOSED", "Low")
+
+    for params, expected_ids in (
+        ({"status": "OPEN"}, [open_high["id"]]),
+        ({"priority": "High"}, [open_high["id"]]),
+        ({"priority": "null"}, [in_progress_unset["id"]]),
+    ):
+        response = client.get(
+            "/issues",
+            headers={"X-User-Id": "1"},
+            params=params,
+        )
+
+        assert response.status_code == 200
+        assert [issue["id"] for issue in response.json()] == expected_ids
+
+
+def test_t05_list_issues_combines_filters_with_and(client):
+    match = _create_issue_with_filters(client, "Open high", "OPEN", "High")
+    _create_issue_with_filters(client, "Open normal", "OPEN", "Normal")
+    _create_issue_with_filters(client, "Progress high", "IN_PROGRESS", "High")
+
+    response = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params={"status": "OPEN", "priority": "High"},
+    )
+
+    assert response.status_code == 200
+    assert [issue["id"] for issue in response.json()] == [match["id"]]
+
+    empty = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params={"status": "IN_PROGRESS", "priority": "Normal"},
+    )
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"status": "UNKNOWN"},
+        {"priority": "Urgent"},
+    ],
+)
+def test_t06_list_issues_rejects_unknown_filter_values(client, params):
+    response = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params=params,
+    )
+
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize(

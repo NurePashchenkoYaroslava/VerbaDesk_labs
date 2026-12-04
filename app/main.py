@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -80,8 +80,13 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
         return dict(create_issue(conn, issue.title, issue.description, user_id))
 
     @app.get("/issues", response_model=list[IssueResponse])
-    def get_issues(_user_id: int = Depends(require_user_id)):
-        return [dict(row) for row in list_issues(conn)]
+    def get_issues(
+        status: Literal["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] | None = None,
+        priority: Literal["Low", "Normal", "High", "Critical", "null"] | None = None,
+        _user_id: int = Depends(require_user_id),
+    ):
+        issues = list_issues(conn, status, priority)
+        return [dict(row) for row in issues]
 
     @app.post(
         "/issues/{issue_id}/comments",
