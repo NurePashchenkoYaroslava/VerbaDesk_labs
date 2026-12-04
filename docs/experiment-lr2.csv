@@ -1,3 +1,3 @@
-task,participant,mode,tool_and_model,skill_used,time_sec,time_human,manual_edits,first_run_result,notes
-matches_status,Ярослава Пащенко,Без AI (вручну),VS Code (Copilot вимкнено),Ні,280,4 хв 40 с,1,pytest: passed; ruff: 1 warning (E711),Виправлено порівняння == None на is None після першого запуску Ruff
-matches_priority,Олександра Нікітіна,З AI + Skill,GitHub Copilot (Agent / gpt-6-luna),Так (tracker-slice v1),65,1 хв 05 с,0,pytest: passed; ruff: passed,Функція і unit-тест згенеровані та пройшли перевірки з першого разу
+task,participant,mode,tool_and_model,skill_used,ai_requests,quota_usage,time_sec,time_human,manual_edits,first_run_result,notes
+matches_status,Ярослава Пащенко,Без AI (вручну),VS Code (Copilot вимкнено),Ні,0,0,280,4 хв 40 с,1,pytest: passed; ruff: 1 warning (E711),Час охоплює написання функції та тесту, запуск ruff, виправлення == None на is None і повторний запуск pytest/ruff
+matches_priority,Олександра Нікітіна,З AI + Skill,GitHub Copilot (Agent / gpt-6-luna),Так (tracker-slice v1),1,N/A (GitHub Education Student),65,1 хв 05 с,0,pytest: passed; ruff: passed,Час охоплює введення промпту, очікування генерації, читання коду й запуск pytest/ruff до зеленого результату

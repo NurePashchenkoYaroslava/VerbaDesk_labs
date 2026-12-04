@@ -126,6 +126,25 @@ def test_t03_list_and_get_issue(client):
     assert missing.json()["detail"] == "Translation request with id 999 not found"
 
 
+def test_health_returns_ok_status_and_utc_timestamp(client):
+    response = client.get("/health", headers={"X-User-Id": "1"})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["timestamp"].endswith("Z")
+
+
+def test_users_returns_all_three_team_members(client):
+    response = client.get("/users", headers={"X-User-Id": "1"})
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"id": 1, "name": "Agent A", "role": "Translator"},
+        {"id": 2, "name": "Agent B", "role": "Translator"},
+        {"id": 3, "name": "Team Lead", "role": "Manager"},
+    ]
+
+
 def test_t04_list_issues_filters_by_status_and_priority(client):
     open_high = _create_issue_with_filters(
         client, "Open high", "OPEN", "High"
@@ -173,11 +192,97 @@ def test_t05_list_issues_combines_filters_with_and(client):
     assert empty.json() == []
 
 
+def test_t04_list_issues_filters_by_importance_and_combines_filters(client):
+    high_open = _create_issue_with_filters(
+        client, "High open", "OPEN", "High"
+    )
+    critical_resolved = _create_issue_with_filters(
+        client, "Critical resolved", "RESOLVED", "Critical"
+    )
+    critical_closed = _create_issue_with_filters(
+        client, "Critical closed", "CLOSED", "Critical"
+    )
+    normal_open = _create_issue_with_filters(
+        client, "Normal open", "OPEN", "Normal"
+    )
+    low_progress = _create_issue_with_filters(
+        client, "Low in progress", "IN_PROGRESS", "Low"
+    )
+    unset_resolved = _create_issue_with_filters(
+        client, "Unset resolved", "RESOLVED", None
+    )
+
+    for important, expected_ids in (
+        (
+            "true",
+            [high_open["id"], critical_resolved["id"]],
+        ),
+        (
+            "false",
+            [
+                critical_closed["id"],
+                normal_open["id"],
+                low_progress["id"],
+                unset_resolved["id"],
+            ],
+        ),
+    ):
+        response = client.get(
+            "/issues",
+            headers={"X-User-Id": "1"},
+            params={"is_important": important},
+        )
+
+        assert response.status_code == 200
+        assert [issue["id"] for issue in response.json()] == expected_ids
+
+    combined = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params={
+            "is_important": "true",
+            "status": "RESOLVED",
+            "priority": "Critical",
+        },
+    )
+    assert combined.status_code == 200
+    assert [issue["id"] for issue in combined.json()] == [
+        critical_resolved["id"]
+    ]
+
+    excluded_closed = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params={
+            "is_important": "true",
+            "status": "CLOSED",
+            "priority": "Critical",
+        },
+    )
+    assert excluded_closed.status_code == 200
+    assert excluded_closed.json() == []
+
+    other_closed = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params={
+            "is_important": "false",
+            "status": "CLOSED",
+            "priority": "Critical",
+        },
+    )
+    assert other_closed.status_code == 200
+    assert [issue["id"] for issue in other_closed.json()] == [
+        critical_closed["id"]
+    ]
+
+
 @pytest.mark.parametrize(
     "params",
     [
         {"status": "UNKNOWN"},
         {"priority": "Urgent"},
+        {"is_important": "maybe"},
     ],
 )
 def test_t06_list_issues_rejects_unknown_filter_values(client, params):
@@ -224,6 +329,12 @@ def test_t13_data_persists_after_restart(tmp_path):
                 "description": "  Preserve every field.  ",
             },
         )
+        assert created.status_code == 201
+        comment = client1.post(
+            f"/issues/{created.json()['id']}/comments",
+            headers={"X-User-Id": "2"},
+            json={"text": "Persistent comment"},
+        )
     app1.state.db.close()
 
     app2 = create_app(db_path)
@@ -233,12 +344,18 @@ def test_t13_data_persists_after_restart(tmp_path):
                 f"/issues/{created.json()['id']}",
                 headers={"X-User-Id": "1"},
             )
+            retrieved_comments = client2.get(
+                f"/issues/{created.json()['id']}/comments",
+                headers={"X-User-Id": "1"},
+            )
     finally:
         app2.state.db.close()
 
-    assert created.status_code == 201
+    assert comment.status_code == 201
     assert retrieved.status_code == 200
     assert retrieved.json() == created.json()
+    assert retrieved_comments.status_code == 200
+    assert retrieved_comments.json() == [comment.json()]
 
 
 def test_t07_patch_issue_ignores_system_fields_and_empty_body(client):
@@ -408,6 +525,46 @@ def test_t10_patch_closed_issue_returns_conflict(client):
         "SELECT * FROM issues WHERE id = ?", (issue["id"],)
     ).fetchone()) == before
     assert client.app.state.db.total_changes == changes_before
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"id": 999, "created_at": "not-a-timestamp"},
+    ],
+)
+def test_t10_patch_closed_issue_system_fields_are_noop(client, payload):
+    issue = _create_issue(client)
+    assignment = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assignment.status_code == 200
+    closed = client.patch(
+        f"/issues/{issue['id']}/status",
+        headers={"X-User-Id": "2"},
+        json={"status": "CLOSED"},
+    )
+    assert closed.status_code == 200
+
+    db = client.app.state.db
+    before = dict(
+        db.execute(
+            "SELECT * FROM issues WHERE id = ?", (issue["id"],)
+        ).fetchone()
+    )
+    changes_before = db.total_changes
+    response = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "1"},
+        json=payload,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == before
+    assert db.total_changes == changes_before
 
 
 def test_t14_status_transitions_and_idempotency(client):

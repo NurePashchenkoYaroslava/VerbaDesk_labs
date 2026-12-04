@@ -21,7 +21,6 @@ from app.services import (
     ensure_manager_can_change,
     get_issue,
     get_issue_for_status_update,
-    get_issue_for_update,
     list_comments,
     list_issues,
     update_issue,
@@ -83,9 +82,10 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
     def get_issues(
         status: Literal["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] | None = None,
         priority: Literal["Low", "Normal", "High", "Critical", "null"] | None = None,
+        is_important: bool | None = None,
         _user_id: int = Depends(require_user_id),
     ):
-        issues = list_issues(conn, status, priority)
+        issues = list_issues(conn, status, priority, is_important)
         return [dict(row) for row in issues]
 
     @app.post(
@@ -124,12 +124,26 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
         return dict(issue)
 
     @app.patch("/issues/{issue_id}", response_model=IssueResponse)
-    async def patch_issue(
+    def patch_issue(
         issue_id: int,
         payload: Any = Body(...),
         user_id: int = Depends(require_user_id),
     ):
-        issue = get_issue_for_update(conn, issue_id)
+        issue = get_issue(conn, issue_id)
+        if issue is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Translation request with id {issue_id} not found",
+            )
+        if isinstance(payload, dict) and set(payload).issubset(
+            {"id", "created_at"}
+        ):
+            return dict(issue)
+        if issue["status"] == "CLOSED":
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot update a request in CLOSED status",
+            )
         require_manager_for_patch(user_id, payload)
         patch = validate_body(payload, IssueUpdate)
         updated = update_issue(
@@ -141,7 +155,7 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
         return dict(updated)
 
     @app.patch("/issues/{issue_id}/status", response_model=IssueResponse)
-    async def patch_issue_status(
+    def patch_issue_status(
         issue_id: int,
         payload: Any = Body(...),
         user_id: int = Depends(require_user_id),

@@ -90,6 +90,7 @@ def list_issues(
     conn: sqlite3.Connection,
     status: str | None = None,
     priority: str | None = None,
+    is_important: bool | None = None,
 ) -> list[sqlite3.Row]:
     rows = conn.execute(
         "SELECT * FROM issues ORDER BY created_at ASC, id ASC"
@@ -104,6 +105,8 @@ def list_issues(
                 continue
         elif not matches_priority(issue, priority):
             continue
+        if not matches_importance(issue, is_important):
+            continue
         filtered.append(row)
     return filtered
 
@@ -112,23 +115,6 @@ def get_issue(conn: sqlite3.Connection, issue_id: int) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT * FROM issues WHERE id = ?", (issue_id,)
     ).fetchone()
-
-
-def get_issue_for_update(
-    conn: sqlite3.Connection, issue_id: int
-) -> sqlite3.Row:
-    issue = get_issue(conn, issue_id)
-    if issue is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Translation request with id {issue_id} not found",
-        )
-    if issue["status"] == "CLOSED":
-        raise HTTPException(
-            status_code=409,
-            detail="Cannot update a request in CLOSED status",
-        )
-    return issue
 
 
 def get_issue_for_status_update(
@@ -255,3 +241,13 @@ def matches_priority(issue: dict, value: str | None) -> bool:
     if value is None:
         return True
     return issue["priority"] == value
+
+
+def matches_importance(issue: dict, value: bool | None) -> bool:
+    if value is None:
+        return True
+    important = (
+        issue["priority"] in ("High", "Critical")
+        and issue["status"] != "CLOSED"
+    )
+    return important == value
