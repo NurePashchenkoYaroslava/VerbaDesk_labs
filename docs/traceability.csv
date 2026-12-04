@@ -1,10 +1,10 @@
-Functional Requirement,User Story / Acceptance criteria,Component / API,Future test
-FR-01,US-01 / AC-01.1; AC-01.2,POST /issues,test_create_request_success; test_create_request_validation_error
-FR-02,US-02 / AC-02.1; AC-02.2,GET /issues; GET /issues/{id},test_get_requests_with_filters; test_get_requests_empty
-FR-03,US-03 / AC-03.1; AC-03.2; AC-03.3,PATCH /issues/{id},test_atomic_update_failure; test_update_closed_issue_conflict; test_partial_update_success
-FR-04,US-04 / AC-04.1; AC-04.2,PATCH /issues/{id}/status,test_update_status_success; test_update_status_conflict_when_no_assignee
-FR-05,US-05 / AC-05.1; AC-05.2,PATCH /issues/{id},test_assign_request_by_manager; test_assign_request_forbidden_for_translator
-FR-06,US-06 / AC-06.1; AC-06.2,POST /issues/{id}/comments; GET /issues/{id}/comments,test_add_comment_success; test_add_comment_empty_text
-FR-07,US-07 / AC-07.1,Database Config / Models,test_data_persists_after_server_restart
-FR-07,US-07 / AC-07.2,API Routing (FastAPI Validation),test_validation_rejects_invalid_data_without_db_changes
-FR-08,US-08,AI Recommender (Future),test_ai_recommendation_integration
+Functional Requirement,User Story / Acceptance criteria,Component / API,Implemented test
+FR-01,US-01 / AC-01.1; AC-01.2,POST /issues (app/main.py; app/schemas.py; app/services.py),tests/test_issues.py::test_t01_create_issue; tests/test_issues.py::test_t02_create_issue_rejects_invalid_data; tests/test_issues.py::test_t02_title_length_boundaries
+FR-02,US-02 / AC-02.1; AC-02.2,GET /issues; GET /issues/{id} (app/main.py; app/services.py),tests/test_issues.py::test_t03_list_and_get_issue; tests/test_issues.py::test_t04_list_issues_filters_by_status_and_priority; tests/test_issues.py::test_t05_list_issues_combines_filters_with_and; tests/test_issues.py::test_t06_list_issues_rejects_unknown_filter_values; tests/test_filters.py::test_matches_status; tests/test_filters.py
+FR-03,US-03 / AC-03.1; AC-03.2; AC-03.3,PATCH /issues/{id} (app/main.py; app/schemas.py; app/services.py),tests/test_issues.py::test_t07_patch_issue_ignores_system_fields_and_empty_body; tests/test_issues.py::test_t08_patch_issue_is_atomic_and_rejects_null_text; tests/test_issues.py::test_t10_patch_closed_issue_returns_conflict
+FR-04,US-04 / AC-04.1; AC-04.2,PATCH /issues/{id}/status (app/main.py; app/schemas.py; app/services.py),tests/test_issues.py::test_t14_status_transitions_and_idempotency; tests/test_issues.py::test_status_update_requires_current_assignee; tests/test_issues.py::test_status_update_rejects_invalid_body; tests/test_issues.py::test_status_update_rejects_forbidden_transitions
+FR-05,US-05 / AC-05.1; AC-05.2,PATCH /issues/{id} (app/services.py),tests/test_issues.py::test_t09_patch_manager_fields_require_manager_and_translator_assignee
+FR-06,US-06 / AC-06.1; AC-06.2,POST /issues/{id}/comments; GET /issues/{id}/comments (app/main.py; app/schemas.py; app/services.py),tests/test_comments.py::test_t11_create_comment_and_list_comments_in_order; tests/test_comments.py::test_t11_comment_closed_issue; tests/test_comments.py::test_t12_comment_text_validation; tests/test_comments.py::test_t12_comments_require_authentication; tests/test_comments.py::test_t12_create_comment_rejects_extra_fields; tests/test_comments.py::test_t12_comments_return_404_for_missing_issue
+FR-07,US-07 / AC-07.1,Database Config / Persistence (app/database.py; app/main.py),tests/test_issues.py::test_t13_data_persists_after_restart
+FR-07,US-07 / AC-07.2,Validation & Auth (app/schemas.py; app/services.py; app/main.py),tests/test_issues.py::test_t02_create_issue_rejects_invalid_data; tests/test_issues.py::test_t06_list_issues_rejects_unknown_filter_values; tests/test_issues.py::test_t08_patch_issue_is_atomic_and_rejects_null_text; tests/test_issues.py::test_status_update_rejects_invalid_body; tests/test_issues.py::test_auth_rejects_missing_or_invalid_user_id
+FR-08,US-08,AI Recommender (Out of MVP scope),Out of scope for LR2-LR3 (planned for LR4)
