@@ -225,3 +225,11 @@ def update_issue_status(
     )
     conn.commit()
     return get_issue(conn, issue["id"])
+
+
+def matches_status(issue: dict, value: str | None) -> bool:
+    if value is None:
+        return True
+    if issue["status"] == value:
+        return True
+    return False
