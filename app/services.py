@@ -233,3 +233,9 @@ def matches_status(issue: dict, value: str | None) -> bool:
     if issue["status"] == value:
         return True
     return False
+
+
+def matches_priority(issue: dict, value: str | None) -> bool:
+    if value is None:
+        return True
+    return issue["priority"] == value
