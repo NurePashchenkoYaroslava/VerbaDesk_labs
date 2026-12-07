@@ -13,11 +13,12 @@ def _create_issue(client, title="Translate contract"):
     return response.json()
 
 
-# [AI — прийнято] FR-04 / US-04, D-02: залишені пари матриці переходів; GET підтверджує статус.
+# [AI — змінено студентом] FR-04 / US-04, D-02: залишені пари матриці переходів; GET підтверджує статус.
 @pytest.mark.parametrize(
     ("current_status", "requested_status", "expected_code"),
     [
         pytest.param("OPEN", "OPEN", 200, id="open-to-open"),
+        pytest.param("OPEN", "CLOSED", 200, id="open-to-closed"),
         pytest.param(
             "IN_PROGRESS", "IN_PROGRESS", 200, id="in-progress-to-in-progress"
         ),
@@ -56,27 +57,31 @@ def test_lr3_remaining_status_transitions_are_persisted(
         headers={"X-User-Id": "1"},
     )
     assert retrieved.status_code == 200
-    assert retrieved.json()["status"] == current_status
+    expected_status = (
+        requested_status if expected_code == 200 else current_status
+    )
+    assert retrieved.json()["status"] == expected_status
 
 
-# [AI — прийнято] FR-01 / US-01 AC-01.1: точне збереження назви з апострофом і контрольної назви.
-def test_lr3_create_and_get_preserve_titles_exactly(client):
-    for title in ("O'Brien", "Save button"):
-        created = client.post(
-            "/issues",
-            headers={"X-User-Id": "1"},
-            json={"title": title, "description": "A valid description."},
-        )
+# [AI — змінено студентом] FR-01 / US-01 AC-01.1: розділено на окремі тест-кейси,
+# щоб контрольна назва "Save button" виконувалася незалежно від збою на "O'Brien".
+@pytest.mark.parametrize("title", ["Save button", "O'Brien"])
+def test_lr3_create_and_get_preserve_titles_exactly(client, title):
+    created = client.post(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        json={"title": title, "description": "A valid description."},
+    )
 
-        assert created.status_code == 201
-        assert created.json()["title"] == title
+    assert created.status_code == 201
+    assert created.json()["title"] == title
 
-        retrieved = client.get(
-            f"/issues/{created.json()['id']}",
-            headers={"X-User-Id": "1"},
-        )
-        assert retrieved.status_code == 200
-        assert retrieved.json()["title"] == title
+    retrieved = client.get(
+        f"/issues/{created.json()['id']}",
+        headers={"X-User-Id": "1"},
+    )
+    assert retrieved.status_code == 200
+    assert retrieved.json()["title"] == title
 
 
 # [AI — прийнято] FR-07 / US-07 AC-07.2, D-05: невалідний assignee відхиляє весь PATCH без змін.
