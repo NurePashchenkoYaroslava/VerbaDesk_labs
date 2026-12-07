@@ -1,0 +1,166 @@
+import pytest
+
+
+def _create_issue(client, title="Translate contract"):
+    response = client.post(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        json={"title": title, "description": "A valid description."},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+# FR-04 / US-04, D-02: залишені пари матриці; GET підтверджує збережений статус.
+@pytest.mark.parametrize(
+    ("current_status", "requested_status", "expected_code"),
+    [
+        pytest.param("OPEN", "OPEN", 200, id="open-to-open"),
+        pytest.param(
+            "IN_PROGRESS", "IN_PROGRESS", 200, id="in-progress-to-in-progress"
+        ),
+        pytest.param("RESOLVED", "RESOLVED", 200, id="resolved-to-resolved"),
+        pytest.param("CLOSED", "IN_PROGRESS", 409, id="closed-to-in-progress"),
+        pytest.param("CLOSED", "RESOLVED", 409, id="closed-to-resolved"),
+    ],
+)
+def test_lr3_remaining_status_transitions_are_persisted(
+    client, current_status, requested_status, expected_code
+):
+    issue = _create_issue(client)
+    assigned = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assigned.status_code == 200
+
+    db = client.app.state.db
+    db.execute(
+        "UPDATE issues SET status = ? WHERE id = ?",
+        (current_status, issue["id"]),
+    )
+    db.commit()
+
+    transition = client.patch(
+        f"/issues/{issue['id']}/status",
+        headers={"X-User-Id": "2"},
+        json={"status": requested_status},
+    )
+
+    assert transition.status_code == expected_code
+
+    retrieved = client.get(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "1"},
+    )
+    assert retrieved.status_code == 200
+    assert retrieved.json()["status"] == current_status
+
+
+# FR-01 / US-01 AC-01.1: назви точно зберігаються й повертаються після GET.
+def test_lr3_create_and_get_preserve_titles_exactly(client):
+    for title in ("O'Brien", "Save button"):
+        created = client.post(
+            "/issues",
+            headers={"X-User-Id": "1"},
+            json={"title": title, "description": "A valid description."},
+        )
+
+        assert created.status_code == 201
+        assert created.json()["title"] == title
+
+        retrieved = client.get(
+            f"/issues/{created.json()['id']}",
+            headers={"X-User-Id": "1"},
+        )
+        assert retrieved.status_code == 200
+        assert retrieved.json()["title"] == title
+
+
+# FR-07 / US-07 AC-07.2, D-05: невалідний assignee відхиляє весь PATCH без змін.
+def test_lr3_invalid_assignee_keeps_patch_fields_unchanged(client):
+    issue = _create_issue(client)
+    initialized = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"priority": "Normal", "assignee_id": 1},
+    )
+    assert initialized.status_code == 200
+
+    response = client.patch(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"priority": "High", "assignee_id": 999},
+    )
+    assert response.status_code == 422
+
+    retrieved = client.get(
+        f"/issues/{issue['id']}",
+        headers={"X-User-Id": "1"},
+    )
+    assert retrieved.status_code == 200
+    assert retrieved.json()["priority"] == "Normal"
+    assert retrieved.json()["assignee_id"] == 1
+
+
+# FR-02 / US-08 AC-08.3, D-04: три фільтри працюють через AND.
+# FR-06 / US-06 AC-06.1, D-03: коментар до CLOSED-заявки зберігається й доступний через GET.
+def test_lr3_combined_filters_and_closed_issue_comment_persistence(client):
+    db = client.app.state.db
+    issue_ids = {}
+
+    for title, status, priority in (
+        ("Open high", "OPEN", "High"),
+        ("Open normal", "OPEN", "Normal"),
+        ("Progress high", "IN_PROGRESS", "High"),
+        ("Closed high", "CLOSED", "High"),
+    ):
+        issue = _create_issue(client, title)
+        issue_ids[title] = issue["id"]
+        db.execute(
+            "UPDATE issues SET status = ?, priority = ? WHERE id = ?",
+            (status, priority, issue["id"]),
+        )
+    db.commit()
+
+    filtered = client.get(
+        "/issues",
+        headers={"X-User-Id": "1"},
+        params={
+            "status": "OPEN",
+            "priority": "High",
+            "is_important": "true",
+        },
+    )
+    assert filtered.status_code == 200
+    assert [item["id"] for item in filtered.json()] == [issue_ids["Open high"]]
+
+    closed_issue = _create_issue(client, "Comment on closed")
+    assigned = client.patch(
+        f"/issues/{closed_issue['id']}",
+        headers={"X-User-Id": "3"},
+        json={"assignee_id": 2},
+    )
+    assert assigned.status_code == 200
+
+    closed = client.patch(
+        f"/issues/{closed_issue['id']}/status",
+        headers={"X-User-Id": "2"},
+        json={"status": "CLOSED"},
+    )
+    assert closed.status_code == 200
+
+    created_comment = client.post(
+        f"/issues/{closed_issue['id']}/comments",
+        headers={"X-User-Id": "1"},
+        json={"text": "Comment saved on a closed request"},
+    )
+    assert created_comment.status_code == 201
+
+    comments = client.get(
+        f"/issues/{closed_issue['id']}/comments",
+        headers={"X-User-Id": "1"},
+    )
+    assert comments.status_code == 200
+    assert comments.json() == [created_comment.json()]
