@@ -213,7 +213,7 @@ def update_issue_status(
         "OPEN": {"IN_PROGRESS", "CLOSED"},
         "IN_PROGRESS": {"RESOLVED"},
         "RESOLVED": {"IN_PROGRESS", "CLOSED"},
-        "CLOSED": set(),
+        "CLOSED": {"OPEN"},
     }
     if status not in allowed_transitions[current_status]:
         raise HTTPException(
