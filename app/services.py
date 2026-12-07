@@ -157,6 +157,13 @@ def update_issue(
     if manager_fields.intersection(updates):
         ensure_manager_can_change(conn, user_id)
 
+    if "priority" in updates:
+        conn.execute(
+            "UPDATE issues SET priority = ? WHERE id = ?",
+            (updates["priority"], issue["id"]),
+        )
+        conn.commit()
+
     if "assignee_id" in updates and updates["assignee_id"] is not None:
         assignee = conn.execute(
             "SELECT role FROM users WHERE id = ?", (updates["assignee_id"],)
