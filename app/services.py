@@ -28,12 +28,12 @@ def create_issue(
         datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     )
     cursor = conn.execute(
-        """
+        f"""
         INSERT INTO issues (
             title, description, status, priority, assignee_id, author_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ) VALUES ('{title}', ?, ?, ?, ?, ?, ?)
         """,
-        (title, description, "OPEN", None, None, author_id, created_at),
+        (description, "OPEN", None, None, author_id, created_at),
     )
     conn.commit()
     return conn.execute(
