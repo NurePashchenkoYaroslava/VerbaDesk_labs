@@ -31,3 +31,11 @@
 - Читати: `docs/api-contract.md` (GET /issues, параметри status, priority, is_important)
 - Критерії: `docs/requirements.md` (D-04, US-02)
 - Сценарії: T04, T05, T06
+
+## E. Рекомендація FR-08
+
+- Код: `app/schemas.py`, `app/triage.py`, `app/services.py`, `app/main.py`, `data/category_cards.json`
+- Тести: `tests/conftest.py`, `tests/test_triage.py`
+- Читати: `docs/api-contract.md` (POST /issues/{id}/triage)
+- Критерії: `docs/requirements.md` (D-06, US-09 / AC-09.1..AC-09.5)
+- Сценарії: T15+ (режими disabled/mock, fallback, незмінність БД, ін'єкції A1-A4, агент lookup_card/finish)

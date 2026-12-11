@@ -12,12 +12,14 @@
 - **Метод і шлях:** `GET /health`
 - **Призначення:** Технічна перевірка доступності API.
 - **Успішна відповідь (200 OK):**
+
   ```json
   {
     "status": "ok",
     "timestamp": "2026-10-18T12:00:00Z"
   }
   ```
+
   - **Помилки:**
     - `401 Unauthorized` (Відсутній або недійсний заголовок X-User-Id):
     ```json
@@ -37,10 +39,10 @@
   ]
   ```
 - **Помилки:**
-    - `401 Unauthorized` (Відсутній або недійсний заголовок X-User-Id):
-    ```json
-    { "detail": "Unauthorized: X-User-Id header missing or invalid" }
-    ```
+  - `401 Unauthorized` (Відсутній або недійсний заголовок X-User-Id):
+  ```json
+  { "detail": "Unauthorized: X-User-Id header missing or invalid" }
+  ```
 
 ---
 
@@ -194,7 +196,62 @@
     }
     ```
 
----
+### 2.6 Первинне AI-опрацювання заявки (Triage)
+
+- **Метод і шлях:** `POST /issues/{id}/triage`
+- **Призначення:** Формування AI-рекомендації (категорія, пріоритет, короткий підсумок українською) для наявної заявки без зміни стану заявки та її коментарів (`FR-08`, `US-09`).
+- **Заголовки:** `X-User-Id` (обов'язковий, як і для інших маршрутів `/issues`).
+- **Тіло запиту:** Не потрібне (назва та опис беруться з наявної заявки в БД).
+- **Успішна відповідь (200 OK — рекомендація від провайдера `mock` або `llm`):**
+  ```json
+  {
+    "issue_id": 1,
+    "suggestion": {
+      "category": "frontend",
+      "priority": "low",
+      "summary": "Колір рамки кнопки відрізняється від макета; функції працюють."
+    },
+    "source": "mock",
+    "fallback_used": false,
+    "error_code": null,
+    "needs_review": true,
+    "retrieved_card_ids": ["C-FRONTEND"],
+    "latency_ms": 12
+  }
+  ```
+- **Успішна відповідь із резервною порадою (200 OK — `fallback` при збої або `provider=disabled`):** Повертається при `disabled` або якщо відповідь провайдера не пройшла перевірку / виник збій:
+
+  ```json
+  {
+    "issue_id": 1,
+    "suggestion": {
+      "category": "frontend",
+      "priority": "low",
+      "summary": "Після кліку іконка зміщується на один піксель; дії працюють."
+    },
+    "source": "rule_based",
+    "fallback_used": true,
+    "error_code": "invalid_output",
+    "needs_review": true,
+    "retrieved_card_ids": ["C-FRONTEND"],
+    "latency_ms": 8
+  }
+  ```
+
+  - `source`: `"llm"`, `"mock"` або `"rule_based"`.
+  - `error_code`: `null` при успіху провайдера, або `"disabled"`, `"timeout"`, `"unavailable"`, `"invalid_output"`.
+  - `needs_review`: завжди `true`.
+  - `retrieved_card_ids`: ID карток (`C-ACCOUNT`, `C-BACKEND`, `C-FRONTEND`, `C-OTHER`), тексти яких фактично передано провайдеру (при `disabled` або негайному `finish` агента — `[]`).
+  - `latency_ms`: виміряний час обробки в мілісекундах (`>= 0`).
+
+- **Помилки:**
+  - `404 Not Found` (Заявку не знайдено; викликів провайдера — `0`):
+
+    ```json
+    { "detail": "Unauthorized: X-User-Id header missing or invalid" }
+    ```
+
+  - `401 Unauthorized` (Відсутній або невалідний заголовок `X-User-Id`, за загальними правилами автентифікації API).
 
 ## 3. Коментарі (Comments)
 
