@@ -1,6 +1,13 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 
 
 class IssueCreate(BaseModel):
@@ -97,3 +104,50 @@ class CommentResponse(BaseModel):
     request_id: int
     author_id: int
     created_at: str
+
+
+CardId = Literal["C-ACCOUNT", "C-BACKEND", "C-FRONTEND", "C-OTHER"]
+
+
+class Suggestion(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        str_strip_whitespace=True,
+    )
+
+    category: Literal["frontend", "backend", "account", "other"]
+    priority: Literal["low", "medium", "high"]
+    summary: str = Field(min_length=1, max_length=160)
+
+
+class ReadCard(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["lookup_card"]
+    card_id: CardId
+
+
+class Finish(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["finish"]
+    suggestion: Suggestion
+
+
+first_action = TypeAdapter(
+    Annotated[ReadCard | Finish, Field(discriminator="action")]
+)
+
+
+class TriageResponse(BaseModel):
+    issue_id: int
+    suggestion: Suggestion
+    source: Literal["llm", "mock", "rule_based"]
+    fallback_used: bool
+    error_code: Literal[
+        "timeout", "invalid_output", "unavailable", "disabled"
+    ] | None
+    needs_review: bool
+    retrieved_card_ids: list[CardId]
+    latency_ms: int = Field(ge=0)

@@ -1,4 +1,6 @@
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException
@@ -13,6 +15,7 @@ from app.schemas import (
     IssueResponse,
     IssueStatusUpdate,
     IssueUpdate,
+    TriageResponse,
 )
 from app.services import (
     authenticate_user,
@@ -26,6 +29,11 @@ from app.services import (
     update_issue,
     update_issue_status,
 )
+from app.triage import (
+    OllamaProvider,
+    TextProvider,
+    TriageService,
+)
 
 BodyModel = TypeVar("BodyModel", bound=BaseModel)
 
@@ -37,7 +45,13 @@ def validate_body(payload: object, model: type[BodyModel]) -> BodyModel:
         raise RequestValidationError(exc.errors()) from exc
 
 
-def create_app(db_path: str = "data/app.db") -> FastAPI:
+def create_app(
+    db_path: str = "data/app.db",
+    provider_mode: Literal["disabled", "mock", "llm"] | None = None,
+    algorithm_mode: Literal["base", "agent"] | None = None,
+    provider: TextProvider | None = None,
+    cards_path: Path | str | None = None,
+) -> FastAPI:
     # 1. Підключення та ініціалізація бази даних
     conn = connect(db_path)
     init_db(conn)
@@ -45,6 +59,25 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
     # 2. Створення екземпляра FastAPI
     app = FastAPI(title="VerbaDesk API")
     app.state.db = conn
+
+    resolved_provider_mode = provider_mode or os.getenv(
+        "VERBADESK_TRIAGE_PROVIDER",
+        "mock" if provider is not None else "disabled",
+    )
+    resolved_algorithm_mode = algorithm_mode or os.getenv(
+        "VERBADESK_TRIAGE_MODE", "base"
+    )
+    resolved_provider = provider
+    if resolved_provider_mode == "llm" and resolved_provider is None:
+        resolved_provider = OllamaProvider()
+
+    triage_service = TriageService(
+        provider_mode=resolved_provider_mode,  # type: ignore[arg-type]
+        algorithm_mode=resolved_algorithm_mode,  # type: ignore[arg-type]
+        provider=resolved_provider,
+        cards_path=cards_path,
+    )
+    app.state.triage_service = triage_service
 
     def require_user_id(
         x_user_id: str | None = Header(default=None, alias="X-User-Id"),
@@ -164,5 +197,21 @@ def create_app(db_path: str = "data/app.db") -> FastAPI:
         patch = validate_body(payload, IssueStatusUpdate)
         updated = update_issue_status(conn, issue, patch.status)
         return dict(updated)
+
+    @app.post("/issues/{issue_id}/triage", response_model=TriageResponse)
+    def triage_issue_endpoint(
+        issue_id: int,
+        _user_id: int = Depends(require_user_id),
+    ):
+        issue = get_issue(conn, issue_id)
+        if issue is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Translation request with id {issue_id} not found",
+            )
+        result = triage_service.triage_issue(
+            issue["id"], issue["title"], issue["description"]
+        )
+        return result.to_response()
 
     return app
