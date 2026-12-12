@@ -49,8 +49,11 @@ $env:VERBADESK_TRIAGE_PROVIDER="disabled"
 $env:VERBADESK_TRIAGE_MODE="base"
 .venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --reload
 
-# Перевірка всіх тестів і якості коду без мережі
+# Оцінювання на контрольних наборах (D01-D04 та TRI-01..TRI-20) та збереження звітів у reports/lr4/
+.venv\Scripts\python.exe scripts/evaluate_triage.py
+
+# Повна перевірка тестів, лінтера та статичного аналізатора безпеки
 .venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe -m ruff check app tests --select E4,E7,E9,F,I
-.venv\Scripts\python.exe -m bandit -r app
+.venv\Scripts\python.exe -m ruff check app tests scripts --select E4,E7,E9,F,I
+.venv\Scripts\python.exe -m bandit -r app scripts
 ```
