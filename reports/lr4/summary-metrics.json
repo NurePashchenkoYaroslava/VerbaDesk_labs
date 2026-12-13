@@ -4,7 +4,7 @@
     "provider_mode": "disabled",
     "algorithm_mode": "base",
     "model_or_mock": "none (RuleBasedClassifier)",
-    "prompt_version": "lr4-v1",
+    "prompt_version": "lr4-v2",
     "total_items": 4,
     "total_provider_calls": 0,
     "category_accuracy": "4/4 (100.00%)",
@@ -29,12 +29,12 @@
     "provider_mode": "disabled",
     "algorithm_mode": "base",
     "model_or_mock": "none (RuleBasedClassifier)",
-    "prompt_version": "lr4-v1",
+    "prompt_version": "lr4-v2",
     "total_items": 20,
     "total_provider_calls": 0,
-    "category_accuracy": "19/20 (95.00%)",
+    "category_accuracy": "20/20 (100.00%)",
     "priority_accuracy": "20/20 (100.00%)",
-    "joint_accuracy": "19/20 (95.00%)",
+    "joint_accuracy": "20/20 (100.00%)",
     "hit_at_2": "20/20 (100.00%)",
     "schema_valid_rate": "N/A",
     "fallback_rate": "20/20 (100.00%)",
@@ -42,11 +42,11 @@
     "latency_max_ms": 0,
     "latency_measurements": 20,
     "f1_scores": {
-      "account": 0.9091,
+      "account": 1.0,
       "backend": 1.0,
       "frontend": 1.0,
-      "other": 0.8889,
-      "macro_f1": 0.9495
+      "other": 1.0,
+      "macro_f1": 1.0
     }
   },
   "five_summaries": [

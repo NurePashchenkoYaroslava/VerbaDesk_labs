@@ -13,7 +13,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements-lock.txt
 
-# Запуск API (Swagger: http://127.0.0.1:8000/docs)
+# Запуск API (Swagger: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs))
 python -m uvicorn app.main:create_app --factory --reload --host 127.0.0.1
 
 # Тести, лінтер і перевірка безпеки
@@ -25,6 +25,8 @@ python -m bandit -r app
 ## AI-тріаж заявок (`FR-08`, ЛР4)
 
 Маршрут `POST /issues/{id}/triage` пропонує категорію (`frontend`, `backend`, `account`, `other`), пріоритет (`low`, `medium`, `high`) та короткий підсумок українською мовою без зміни записів у БД (`needs_review = true`).
+
+> **Предметна область тріажу:** VerbaDesk керує заявками бюро перекладів, а модуль `FR-08` (`POST /issues/{id}/triage`) класифікує **технічні звернення й інциденти щодо роботи самої платформи VerbaDesk** за чотирма компонентами: `frontend` (інтерфейс і верстка), `backend` (сервер, API, БД, експорт), `account` (вхід, сесії, права доступу) та `other` (документація, побажання чи звернення без уточненого компонента).
 
 ### Як працюють правила (`RuleBasedClassifier`) та добір карток
 
@@ -48,6 +50,10 @@ python -m bandit -r app
 $env:VERBADESK_TRIAGE_PROVIDER="disabled"
 $env:VERBADESK_TRIAGE_MODE="base"
 .venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --reload
+
+# Демонстрація та перевірка агентного режиму (finish та одноразовий lookup_card)
+$env:VERBADESK_TRIAGE_MODE="agent"
+.venv\Scripts\python.exe -m pytest tests/test_triage_agent.py -q
 
 # Оцінювання на контрольних наборах (D01-D04 та TRI-01..TRI-20) та збереження звітів у reports/lr4/
 .venv\Scripts\python.exe scripts/evaluate_triage.py

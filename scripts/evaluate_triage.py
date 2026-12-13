@@ -13,7 +13,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-PROMPT_VERSION = "lr4-v1"
+PROMPT_VERSION = "lr4-v2"
 CATEGORIES = ("account", "backend", "frontend", "other")
 FIVE_SUMMARY_IDS = ("TRI-03", "TRI-07", "TRI-13", "TRI-18", "TRI-19")
 
@@ -101,11 +101,6 @@ def evaluate_dataset(
                         )
                     issue_id = created.json()["id"]
 
-                    exec_result = service.triage_issue(
-                        issue_id, item["title"], item["description"]
-                    )
-                    total_calls += exec_result.provider_calls
-
                     api_resp = client.post(
                         f"/issues/{issue_id}/triage",
                         headers={"X-User-Id": "1"},
@@ -116,6 +111,12 @@ def evaluate_dataset(
                             f"{api_resp.status_code}"
                         )
                     api_body = api_resp.json()
+                    exec_result = service.last_result
+                    if exec_result is None:
+                        raise RuntimeError(
+                            f"Missing execution metadata for {item['id']}"
+                        )
+                    total_calls += exec_result.provider_calls
 
                     expected_card = f"C-{item['expected_category'].upper()}"
                     cat_ok = (

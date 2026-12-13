@@ -215,7 +215,11 @@ class RuleBasedClassifier:
             for marker in (
                 "чужі приватні",
                 "розмежув",
-                "прав",
+                "права",
+                "правами",
+                "правах",
+                "прав доступу",
+                "прав користувач",
                 "дозв",
                 "вхід",
                 "входу",
@@ -377,6 +381,7 @@ class TriageService:
             c.id: c.rule for c in self.cards
         }
         self.classifier = RuleBasedClassifier(self.cards)
+        self.last_result: TriageExecutionResult | None = None
 
     def _provider_source(self) -> Literal["llm", "mock"]:
         return "llm" if self.provider_mode == "llm" else "mock"
@@ -391,7 +396,7 @@ class TriageService:
         if self.provider_mode == "disabled" or self.provider is None:
             suggestion = self.classifier.classify(title, description)
             elapsed = max(0, int((time.perf_counter() - start) * 1000))
-            return TriageExecutionResult(
+            result = TriageExecutionResult(
                 issue_id=issue_id,
                 suggestion=suggestion,
                 source="rule_based",
@@ -404,6 +409,8 @@ class TriageService:
                 valid_responses=0,
                 latency_ms=elapsed,
             )
+            self.last_result = result
+            return result
 
         retrieved_ids: list[CardId] = []
         provider_calls = 0
@@ -463,7 +470,7 @@ class TriageService:
                     suggestion = final.suggestion
 
             elapsed = max(0, int((time.perf_counter() - start) * 1000))
-            return TriageExecutionResult(
+            result = TriageExecutionResult(
                 issue_id=issue_id,
                 suggestion=suggestion,
                 source=self._provider_source(),
@@ -478,6 +485,8 @@ class TriageService:
                 actions=actions,
                 raw_output=last_raw,
             )
+            self.last_result = result
+            return result
         except TimeoutError:
             error_code: Literal["timeout", "invalid_output", "unavailable"] = "timeout"
         except (ConnectionError, ProviderUnavailableError):
@@ -487,7 +496,7 @@ class TriageService:
 
         fallback_suggestion = self.classifier.classify(title, description)
         elapsed = max(0, int((time.perf_counter() - start) * 1000))
-        return TriageExecutionResult(
+        result = TriageExecutionResult(
             issue_id=issue_id,
             suggestion=fallback_suggestion,
             source="rule_based",
@@ -502,3 +511,5 @@ class TriageService:
             actions=actions,
             raw_output=last_raw,
         )
+        self.last_result = result
+        return result
